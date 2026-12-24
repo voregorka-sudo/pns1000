@@ -390,16 +390,16 @@
 
         function loadData() {
             try {
-                const localDataStr = getLocalData('pns_data_2');
+                const localDataStr = getLocalData('pns_data');
                 if (localDataStr) appData = validateData(JSON.parse(localDataStr));
                 onDataLoaded();
 
                 if (useFirebase) {
-                    db.ref('pns_data_2').on('value', (snapshot) => {
+                    db.ref('pns_data').on('value', (snapshot) => {
                         const data = snapshot.val();
                         appData = validateData(data);
                         if (!data) saveData();
-                        setLocalData('pns_data_2', JSON.stringify(appData));
+                        setLocalData('pns_data', JSON.stringify(appData));
                         onDataLoaded();
                     }, (error) => { console.error("Нет доступа к Firebase:", error); });
                 }
@@ -428,8 +428,8 @@
         function saveData() {
             try {
                 appData = validateData(appData);
-                if (useFirebase) db.ref('pns_data_2').set(appData);
-                else setLocalData('pns_data_2', JSON.stringify(appData));
+                if (useFirebase) db.ref('pns_data').set(appData);
+                else setLocalData('pns_data', JSON.stringify(appData));
             } catch(e) { console.error("Save error:", e); }
         }
 
@@ -553,7 +553,8 @@
             document.getElementById('alliances-modal').classList.add('active');
         }
 
-        // Копирование альянса с фильтром по смене: 'shift1' | 'shift2' | 'both'
+        // Копирование списков альянса с разделением по зданиям и сменам.
+        // Формат строк участников совпадает с обычным копированием списка здания.
         function copyAllianceLists(alliance, shiftFilter) {
             try {
                 const shifts = shiftFilter === 'both' ? ['shift1', 'shift2'] : [shiftFilter];
@@ -564,33 +565,38 @@
                     shifts.forEach(shift => {
                         const arr = obj[shift] || [];
                         const lines = [];
+
                         arr.forEach((entry, idx) => {
-                            const a = String(entry).split('-')[0].trim();
-                            if (a === alliance) {
-                                let line = `${lines.length + 1}. ${entry}`;
+                            const entryAlliance = String(entry).split('-')[0].trim();
+                            if (entryAlliance === alliance) {
+                                let line = String(entry);
                                 if (idx === 0) line += ' (cap)';
                                 else if (idx === 1) line += ' (sub)';
                                 lines.push(line);
                             }
                         });
+
                         if (lines.length > 0) {
                             let header = `${obj['name_' + currentLang]} — ${i18n[currentLang][shift]}`;
                             if (obj.tag) header += ` — ${obj.tag}`;
-                            sections.push(`[${header}]\n${lines.join('\n')}`);
+                            sections.push(`${header}\n${lines.join('\n')}`);
                             total += lines.length;
                         }
                     });
                 });
 
-                if (total === 0) { showToast(i18n[currentLang].empty); return; }
+                if (total === 0) {
+                    showToast(i18n[currentLang].empty);
+                    return;
+                }
 
-                let title = `${i18n[currentLang].alliance_label}: ${alliance} (${total})`;
-                if (shiftFilter === 'shift1') title += ` — ${i18n[currentLang].shift1}`;
-                else if (shiftFilter === 'shift2') title += ` — ${i18n[currentLang].shift2}`;
-
-                const text = `${title}\n\n${sections.join('\n\n')}`;
+                // Только названия зданий/смен и строки игроков:
+                // без общего заголовка альянса, нумерации и квадратных скобок.
+                const text = sections.join('\n\n');
                 copyText(text, i18n[currentLang].alliance_copied);
-            } catch(e) { alert('Ошибка при копировании альянса: ' + e.message); }
+            } catch(e) {
+                alert('Ошибка при копировании альянса: ' + e.message);
+            }
         }
 
         // ===== ПОИСК =====
@@ -864,6 +870,10 @@
 
         function copyText(text, successMsg) {
             if (!text || text.trim() === '') { showToast(i18n[currentLang].empty); return; }
+            // Игра не принимает квадратные скобки: убираем символы [ и ] из текста.
+            // Действует для ВСЕХ копирований (списки зданий, альянсы, поиск),
+            // поэтому даже если в данных появятся записи вида [KYU]Ник, в игре скобок не будет.
+            text = String(text).replace(/[\[\]]/g, '');
             try {
                 if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
                     navigator.clipboard.writeText(text).then(() => showToast(successMsg)).catch(() => fallbackCopy(text, successMsg));
